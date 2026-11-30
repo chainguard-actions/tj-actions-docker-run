@@ -1,5 +1,5 @@
 name: Docker Run
-description: Run steps using docker
+description:  Run steps using docker
 author: tj-actions
 inputs:
   image:
@@ -15,10 +15,12 @@ inputs:
     description: 'Options to pass to docker run'
     required: false
     default: ''
+
 outputs:
   container-id:
     description: 'Container ID'
     value: ${{ steps.docker-run.outputs.container_id }}
+
 runs:
   using: 'composite'
   steps:
@@ -44,23 +46,27 @@ runs:
       shell: bash
       env:
         INPUT_NAME: ${{ inputs.name }}
-        INPUT_IMAGE: ${{ inputs.image }}
         INPUT_OPTIONS: ${{ inputs.options }}
+        INPUT_IMAGE: ${{ inputs.image }}
         INPUT_ARGS: ${{ inputs.args }}
       run: |
-        opts=()
+        options=()
         if [ -n "$INPUT_OPTIONS" ]; then
-          while IFS= read -r -d '' t; do opts+=("$t"); done \
-            < <(printf '%s' "$INPUT_OPTIONS" | xargs printf '%s\0')
+          printf '%s' "$INPUT_OPTIONS" | xargs -r true >/dev/null   # fails on an unmatched quote
+          while IFS= read -r -d '' t; do options+=("$t"); done \
+            < <(printf '%s' "$INPUT_OPTIONS" | xargs -r sh -c 'printf "%s\0" "$@"' sh)
         fi
         args=()
         if [ -n "$INPUT_ARGS" ]; then
+          printf '%s' "$INPUT_ARGS" | xargs -r true >/dev/null   # fails on an unmatched quote
           while IFS= read -r -d '' t; do args+=("$t"); done \
-            < <(printf '%s' "$INPUT_ARGS" | xargs printf '%s\0')
+            < <(printf '%s' "$INPUT_ARGS" | xargs -r sh -c 'printf "%s\0" "$@"' sh)
         fi
-        docker run -v "/var/run/docker.sock":"/var/run/docker.sock" --name "$INPUT_NAME" "${opts[@]}" "$INPUT_IMAGE" "${args[@]}"
-        safe_name=$(printf '%s' "$INPUT_NAME" | tr -d '\n\r')
-        echo "container_id=$(docker ps -a --filter name="$safe_name" -q)" >> "$GITHUB_OUTPUT"
+        docker run -v "/var/run/docker.sock":"/var/run/docker.sock" --name "$INPUT_NAME" "${options[@]}" "$INPUT_IMAGE" "${args[@]}"
+        raw="$(docker ps -a --filter "name=$INPUT_NAME" -q)" || true
+        container_id="$(printf '%s' "$raw" | tr -d '\n\r')"
+        echo "container_id=$container_id" >> "$GITHUB_OUTPUT"
+
 branding:
   icon: refresh-cw
   color: white
